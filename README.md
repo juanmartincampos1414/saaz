@@ -7,61 +7,51 @@ de SaaZ, que lo convierte en un **borrador** revisable en la pantalla **Ingesta*
 > términos de WhatsApp y el número **puede ser baneado**. Por eso: **número dedicado**
 > (no personal), **solo lectura** (nunca postea) y **bajo volumen**.
 
+👉 **Guía completa paso a paso (sin terminal): ver [SETUP.md](SETUP.md).**
+
 ## Qué necesitás
 1. Un **número de teléfono dedicado** con WhatsApp instalado (un chip barato o un número
-   virtual). Ese número tiene que estar **dentro del grupo** "EFE- OPERACIONES CERRADAS".
-2. Un lugar **siempre prendido** para correrlo (Railway / Render / Fly / un VPS). No sirve
-   Vercel: necesita una conexión persistente.
-3. El **token** y la **URL** del webhook: están en SaaZ → **Ingesta → Configuración**
-   (hay que habilitar la ingesta primero).
+   virtual), **dentro del grupo** "EFE- OPERACIONES CERRADAS".
+2. Un lugar **siempre prendido** para correrlo (Render, recomendado). No sirve Vercel:
+   necesita una conexión persistente.
+3. El **token** del webhook: está en SaaZ → **Ingesta → Configuración** (hay que habilitar
+   la ingesta primero).
 
-## Puesta en marcha (local, para probar)
-```bash
-cd worker
-cp .env.example .env     # completá SAAZ_INGESTA_TOKEN (y opcional WA_GROUP_ID)
-npm install
-npm start
-```
-La primera vez imprime un **QR**: abrí WhatsApp en el número dedicado →
-**Dispositivos vinculados → Vincular un dispositivo** → escaneá. Queda logueado y la sesión
-se guarda en `./auth` (no re-escaneás salvo que cierres sesión).
+## Deploy en Render (recomendado, todo con clics)
+Este repo ya tiene todo lo necesario (`Dockerfile` + `render.yaml`) en la raíz.
 
-### Encontrar el id del grupo
-Si dejás `WA_GROUP_ID` vacío, al llegar un mensaje el worker loguea el id del grupo
-(`...@g.us`). Copiá el del grupo correcto y poné `WA_GROUP_ID=...@g.us` en el `.env` para
-que ignore los demás grupos. Reiniciá.
-
-## Deploy en Render (con Docker)
-
-Render deploya desde un repo de Git. Como el repo principal de SaaZ no está en GitHub, lo
-más limpio es publicar **sólo esta carpeta** como un repo chico aparte:
-
-```bash
-cd worker
-git init && git add -A && git commit -m "worker ingesta"
-# creá un repo nuevo en GitHub (privado) y:
-git remote add origin git@github.com:TU_USUARIO/saaz-ingesta-worker.git
-git push -u origin main
-```
-
-En Render:
-1. **New → Blueprint** → conectá ese repo. Render lee `render.yaml` y crea el **Background
-   Worker** con el Dockerfile y un **disco** montado en `/app/auth` (persiste la sesión, no
-   re-escaneás el QR en cada deploy).
-2. En el servicio → **Environment**, cargá los secretos (`sync: false`):
+1. Entrá a <https://render.com> y **Sign in with GitHub**.
+2. **New +** → **Blueprint** → elegí este repo. Render lee `render.yaml` y crea un
+   **Background Worker** con el Dockerfile y un **disco** en `/app/auth` (persiste la sesión
+   de WhatsApp, así no re-escaneás el QR en cada deploy). Tocá **Apply** → plan **Starter**.
+3. En el servicio → **Environment**, cargá el secreto:
    - `SAAZ_INGESTA_TOKEN` → el token de SaaZ (Ingesta → Configuración).
    - `WA_GROUP_ID` → dejalo vacío al principio.
    (`SAAZ_WEBHOOK_URL` y `WA_AUTH_DIR` ya vienen del blueprint.)
-3. **Logs** → la primera vez aparece el **QR**: escanealo con el WhatsApp del número dedicado
-   (Dispositivos vinculados → Vincular un dispositivo).
-4. Cuando llegue un mensaje, el log muestra el id del grupo (`...@g.us`). Cargá ese id en
-   `WA_GROUP_ID` y el servicio reinicia solo.
+4. **Logs** → la primera vez aparece un **QR**: escanealo con el WhatsApp del número dedicado
+   (Dispositivos vinculados → Vincular un dispositivo). Debe decir *"conectado"*.
+5. Mandá un mensaje al grupo → en los **Logs** aparece el id del grupo (`...@g.us`). Cargalo
+   en `WA_GROUP_ID` (Environment) y el servicio reinicia solo, ignorando los demás grupos.
 
-> El Background Worker con disco necesita plan pago (Starter). 1 GB de disco sobra.
+> El Background Worker con disco necesita plan pago (Starter, ~US$7/mes). 1 GB de disco sobra.
 
 ### Alternativa: Railway / Fly / VPS
-Mismo esquema: Dockerfile + volumen en `/app/auth` + las mismas variables.
+Mismo esquema: Dockerfile + volumen en `/app/auth` + las mismas variables de entorno.
+
+## Variables de entorno
+| Variable | Qué es |
+|---|---|
+| `SAAZ_WEBHOOK_URL` | `https://www.saaz.business/api/ingesta/whatsapp` (ya viene en el blueprint). |
+| `SAAZ_INGESTA_TOKEN` | Token de la organización (SaaZ → Ingesta → Configuración). **Secreto.** |
+| `WA_GROUP_ID` | Id del grupo a escuchar (`...@g.us`). Vacío = escucha todos y loguea el id. |
+| `WA_AUTH_DIR` | Carpeta donde se guarda la sesión de WhatsApp (en Render: `/app/auth`). |
+
+## Probar local (opcional, para desarrollo)
+Con Node instalado: `npm install` y, con un archivo `.env` armado desde `.env.example`
+(completando `SAAZ_INGESTA_TOKEN`), `npm start`. Imprime el QR en la consola; la sesión queda
+en `./auth`.
 
 ## Seguridad
 - El `.env` y la carpeta `auth/` **nunca** van al repo (ya están en `.gitignore`).
-- Si el token se filtra, regeneralo en SaaZ (Ingesta → Configuración) y actualizá el `.env`.
+- Si el token se filtra, regeneralo en SaaZ (Ingesta → Configuración) y actualizá la variable.
+- El bot **solo lee**: nunca escribe ni postea en el grupo.
