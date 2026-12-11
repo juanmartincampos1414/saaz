@@ -1,0 +1,23 @@
+# Render Blueprint para el worker de ingesta SaaZ.
+# Asume que ESTA carpeta (worker/) es la raíz del repo que conectás a Render.
+# (Si conectás el monorepo entero, poné "rootDir: worker" y ajustá dockerfilePath.)
+services:
+  - type: worker                 # background worker (sin puerto HTTP): sólo escucha WhatsApp
+    name: saaz-ingesta-worker
+    runtime: docker
+    plan: starter                # necesario para disco persistente y proceso siempre activo
+    dockerfilePath: ./Dockerfile
+    autoDeploy: true
+    disk:
+      name: wa-auth              # persiste la sesión de WhatsApp (no re-escanear el QR en cada deploy)
+      mountPath: /app/auth
+      sizeGB: 1
+    envVars:
+      - key: SAAZ_WEBHOOK_URL
+        value: https://www.saaz.business/api/ingesta/whatsapp
+      - key: WA_AUTH_DIR
+        value: /app/auth
+      - key: SAAZ_INGESTA_TOKEN  # secreto → se carga en el dashboard de Render, no acá
+        sync: false
+      - key: WA_GROUP_ID         # opcional → se carga en el dashboard cuando sepas el id del grupo
+        sync: false
