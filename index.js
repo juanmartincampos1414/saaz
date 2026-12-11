@@ -26,6 +26,11 @@ const WEBHOOK_URL = process.env.SAAZ_WEBHOOK_URL;
 const TOKEN = process.env.SAAZ_INGESTA_TOKEN;
 const GROUP_ID = process.env.WA_GROUP_ID || null;
 const AUTH_DIR = process.env.WA_AUTH_DIR || "./auth";
+// (Opcional) número dedicado en formato internacional, solo dígitos (ej. 5491156320221).
+// Si lo ponés, el worker muestra un CÓDIGO de vinculación (8 caracteres) en vez del QR:
+// en el celu → Dispositivos vinculados → Vincular un dispositivo → "Vincular con número
+// de teléfono" → escribís el código. No hace falta escanear nada.
+const PAIRING_NUMBER = (process.env.WA_PAIRING_NUMBER || "").replace(/[^0-9]/g, "") || null;
 
 if (!WEBHOOK_URL || !TOKEN) {
   console.error("Falta SAAZ_WEBHOOK_URL o SAAZ_INGESTA_TOKEN. Copiá .env.example a .env y completalos.");
@@ -81,11 +86,41 @@ async function start() {
 
   sock.ev.on("creds.update", saveCreds);
 
+  // Modo código de vinculación (si configuraste WA_PAIRING_NUMBER).
+  let pairingPedido = false;
+  async function pedirCodigo() {
+    if (pairingPedido || !PAIRING_NUMBER) return;
+    if (sock.authState.creds.registered) return;
+    pairingPedido = true;
+    try {
+      const code = await sock.requestPairingCode(PAIRING_NUMBER);
+      const lindo = code?.match(/.{1,4}/g)?.join("-") || code;
+      console.log("\n========================================================");
+      console.log("  CÓDIGO DE VINCULACIÓN:   " + lindo);
+      console.log("  En el celu del número dedicado:");
+      console.log("  WhatsApp → Dispositivos vinculados → Vincular un");
+      console.log("  dispositivo → 'Vincular con número de teléfono' →");
+      console.log("  escribí este código. (Caduca en ~1 min; si vence,");
+      console.log("  reiniciá el servicio y aparece uno nuevo.)");
+      console.log("========================================================\n");
+    } catch (e) {
+      pairingPedido = false;
+      logger.error({ err: String(e) }, "no se pudo pedir el código de vinculación");
+    }
+  }
+  if (PAIRING_NUMBER && !sock.authState.creds.registered) {
+    setTimeout(pedirCodigo, 3000);
+  }
+
   sock.ev.on("connection.update", (u) => {
     const { connection, lastDisconnect, qr } = u;
     if (qr) {
-      console.log("\nEscaneá este QR con el WhatsApp del número dedicado (Dispositivos vinculados):\n");
-      qrcode.generate(qr, { small: true });
+      if (PAIRING_NUMBER) {
+        pedirCodigo();
+      } else {
+        console.log("\nEscaneá este QR con el WhatsApp del número dedicado (Dispositivos vinculados):\n");
+        qrcode.generate(qr, { small: true });
+      }
     }
     if (connection === "open") logger.info("conectado. Escuchando el grupo (solo lectura).");
     if (connection === "close") {
